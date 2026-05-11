@@ -13,7 +13,7 @@ COMMON_FLAGS := -g -std=c++17 -O3 \
 								$(shell pkg-config --cflags libbrotlienc libbrotlicommon) \
 								${EXTRA_LDFLAGS}
 
-LINK_FLAGS := $(shell pkg-config --libs libbrotlienc libbrotlicommon)
+LINK_FLAGS := $(shell pkg-config --libs libbrotlienc libbrotlicommon) -lz
 
 
 ifeq (${CUDA}, 1)
@@ -48,10 +48,10 @@ else
 all: bin/main bin/cubff${PYEXT}
 endif
 
-bin/main: build/main.o build/common.o ${LANGS}
+bin/main: build/main.o build/common.o build/compositionality.o ${LANGS}
 	${COMPILER} $^ ${FLAGS} ${LINK_FLAGS} -o $@
 
-build/%.o: %.cc common.h common_language.h
+build/%.o: %.cc common.h common_language.h compositionality.h
 	${COMPILER} -c ${COMPILE_FLAGS} $< -o $@
 
 build/%.o: %.cu common.h common_language.h forth.inc.h bff.inc.h
@@ -60,7 +60,7 @@ build/%.o: %.cu common.h common_language.h forth.inc.h bff.inc.h
 build/cubff_py.o: cubff_py.cc common.h
 	${COMPILER} -c ${COMPILE_FLAGS} $< -o $@ $(shell python3 -m pybind11 --includes)
 
-bin/cubff${PYEXT}: build/cubff_py.o build/common.o ${LANGS}
+bin/cubff${PYEXT}: build/cubff_py.o build/common.o build/compositionality.o ${LANGS}
 	${COMPILER} -shared $^ ${FLAGS} ${LINK_FLAGS} -o $@
 
 .PHONY:

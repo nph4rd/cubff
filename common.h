@@ -69,6 +69,8 @@ struct SimulationParams {
   bool zero_init = false;
   bool eval_selfrep = false;
   std::vector<std::vector<uint32_t>> allowed_interactions;
+  std::optional<std::string> compositionality_log_path = std::nullopt;
+  size_t compositionality_sample_interval = 1000;
 };
 
 struct SimulationState {

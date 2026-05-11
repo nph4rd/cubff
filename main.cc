@@ -212,6 +212,11 @@ FLAG(size_t, grid_width_2d, 0, "width of the 2d grid");
 FLAG(bool, disable_output, false, "disable printing to stdout");
 FLAG(std::optional<size_t>, stopping_selfrep_count, std::nullopt,
      "stop when that many programs appear to be self-replicators");
+FLAG(std::optional<std::string>, log_compositionality, std::nullopt,
+     "path to CSV file for per-interaction conditional Kolmogorov complexity "
+     "measurements (zlib approximation)");
+FLAG(size_t, compositionality_interval, 1000,
+     "log every Nth interaction when --log_compositionality is set");
 
 int main(int argc, char **argv) {
   flags::ParseCommandLine(argc, argv);
@@ -230,6 +235,9 @@ int main(int argc, char **argv) {
   params.eval_selfrep = GetFlag(FLAGS_eval_selfrep);
   params.save_to = GetFlag(FLAGS_checkpoint_dir);
   params.save_interval = GetFlag(FLAGS_save_interval);
+  params.compositionality_log_path = GetFlag(FLAGS_log_compositionality);
+  params.compositionality_sample_interval =
+      GetFlag(FLAGS_compositionality_interval);
   if (params.fixed_shuffle &&
       (params.num_programs & (params.num_programs - 1)) != 0) {
     fprintf(stderr, "#programs must be a power of two for fixed shuffle\n");

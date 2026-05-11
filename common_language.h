@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "common.h"
+#include "compositionality.h"
 #ifdef __CUDACC__
 #include <cuda_device_runtime_api.h>
 #include <cuda_runtime_api.h>
@@ -426,6 +427,20 @@ void Simulation<Language>::RunSimulation(
   std::vector<uint8_t> brotlified_data(
       BrotliEncoderMaxCompressedSize(num_programs * kSingleTapeSize));
 
+  std::unique_ptr<CompositionalityLogger> comp_logger;
+  if (params.compositionality_log_path.has_value()) {
+    comp_logger = std::make_unique<CompositionalityLogger>(
+        *params.compositionality_log_path,
+        params.compositionality_sample_interval);
+  }
+  std::vector<uint8_t> pre_kernel_soup;
+  std::vector<uint8_t> post_kernel_soup;
+  if (comp_logger) {
+    pre_kernel_soup.resize(num_programs * kSingleTapeSize);
+    post_kernel_soup.resize(num_programs * kSingleTapeSize);
+  }
+  size_t interaction_counter = 0;
+
   size_t num_runs = 0;
   auto start = std::chrono::high_resolution_clock::now();
   auto simulation_start = std::chrono::high_resolution_clock::now();
@@ -487,11 +502,50 @@ void Simulation<Language>::RunSimulation(
 
     shuf_idx.Write(s.data(), num_programs);
 
+    bool epoch_has_comp_sample = false;
+    if (comp_logger) {
+      size_t step = comp_logger->SampleInterval();
+      size_t first_in_epoch =
+          ((interaction_counter + step - 1) / step) * step;
+      epoch_has_comp_sample =
+          (first_in_epoch < interaction_counter + num_indices);
+      if (epoch_has_comp_sample) {
+        Synchronize();
+        programs.Read(pre_kernel_soup.data(),
+                      num_programs * kSingleTapeSize);
+        Synchronize();
+      }
+    }
+
     RUN((num_programs + 2 * kNumThreads - 1) / (2 * kNumThreads), kNumThreads,
         MutateAndRunPrograms<Language>, programs.Get(), shuf_idx.Get(),
         seed(epoch), params.mutation_prob, insn_count.Get(), num_programs,
         num_indices);
     num_runs += num_indices;
+
+    if (comp_logger && epoch_has_comp_sample) {
+      Synchronize();
+      programs.Read(post_kernel_soup.data(), num_programs * kSingleTapeSize);
+      Synchronize();
+      size_t step = comp_logger->SampleInterval();
+      for (size_t i = 0; i < num_indices; i++) {
+        size_t inum = interaction_counter + i;
+        if (inum % step != 0) continue;
+        uint32_t p1 = s[2 * i];
+        uint32_t p2 = s[2 * i + 1];
+        const uint8_t* parent_a =
+            pre_kernel_soup.data() + p1 * kSingleTapeSize;
+        const uint8_t* parent_b =
+            pre_kernel_soup.data() + p2 * kSingleTapeSize;
+        const uint8_t* child_a =
+            post_kernel_soup.data() + p1 * kSingleTapeSize;
+        const uint8_t* child_b =
+            post_kernel_soup.data() + p2 * kSingleTapeSize;
+        comp_logger->LogInteraction(inum, parent_a, parent_b, child_a, child_b,
+                                    kSingleTapeSize);
+      }
+    }
+    interaction_counter += num_indices;
 
     if (epoch % params.callback_interval == 0) {
       auto stop = std::chrono::high_resolution_clock::now();
